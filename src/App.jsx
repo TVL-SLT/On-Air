@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Activity, ArrowDown, ArrowRight, ArrowUpRight, AudioLines, Bell, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Download, Flame, Headphones, Info, Lightbulb, LoaderCircle, LockKeyhole, Menu, Mic, MoreHorizontal, Pause, Play, Radio, RotateCcw, Route, Settings2, ShieldCheck, Sparkles, Square, Target, TrendingUp, Upload, UserRound, Volume2, WandSparkles, X, Zap } from 'lucide-react';
 import { scripts, weeks, lessons, focusDetails } from './data.js';
+const AUDIO_BASE = import.meta.env.BASE_URL + 'audio/';
+const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/$/, '');
 import { localFeedback, formatTime, getDayKey, getStreak, analyzeAudio } from './coach.js';
 
 const readSaved = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
@@ -21,17 +23,17 @@ const freePrompts = [
   'Introduce yourself as if you are opening a news program. Be warm, clear and natural.',
 ];
 const bundledAudio = new Map([
-  ...scripts.map(s => [s.text, `/audio/script-${s.id}.ogg`]),
-  ...lessons.map(l => [l.script, `/audio/lesson-${l.id}.ogg`]),
-  ...Object.entries(focusDetails).map(([key, value]) => [value.drill, `/audio/focus-${key.toLowerCase().replaceAll(' ', '-')}.ogg`]),
-  ...freePrompts.map((text, i) => [text, `/audio/prompt${i ? `-${i + 1}` : ''}.ogg`]),
-  ...scripts.flatMap(s => s.text.match(/[^.!?]+[.!?]/g).map((sentence, i) => [sentence.trim(), `/audio/sentence-${s.id}-${i + 1}.ogg`])),
-  ['I said today.', '/audio/delivery-today.ogg'],
-  ['I said today, not you.', '/audio/delivery-you.ogg'],
-  ['I didn’t say tomorrow. I said today.', '/audio/delivery-contrast.ogg'],
-  ['I said today, not tomorrow.', '/audio/delivery-tomorrow.ogg'],
-  ['I said today. I didn’t just think it.', '/audio/delivery-said.ogg'],
-  ['I said today. Someone else did not.', '/audio/delivery-i.ogg'],
+  ...scripts.map(s => [s.text, `${AUDIO_BASE}script-${s.id}.ogg`]),
+  ...lessons.map(l => [l.script, `${AUDIO_BASE}lesson-${l.id}.ogg`]),
+  ...Object.entries(focusDetails).map(([key, value]) => [value.drill, `${AUDIO_BASE}focus-${key.toLowerCase().replaceAll(' ', '-')}.ogg`]),
+  ...freePrompts.map((text, i) => [text, `${AUDIO_BASE}prompt${i ? `-${i + 1}` : ''}.ogg`]),
+  ...scripts.flatMap(s => s.text.match(/[^.!?]+[.!?]/g).map((sentence, i) => [sentence.trim(), `${AUDIO_BASE}sentence-${s.id}-${i + 1}.ogg`])),
+  ['I said today.', AUDIO_BASE + 'delivery-today.ogg'],
+  ['I said today, not you.', AUDIO_BASE + 'delivery-you.ogg'],
+  ['I didn’t say tomorrow. I said today.', AUDIO_BASE + 'delivery-contrast.ogg'],
+  ['I said today, not tomorrow.', AUDIO_BASE + 'delivery-tomorrow.ogg'],
+  ['I said today. I didn’t just think it.', AUDIO_BASE + 'delivery-said.ogg'],
+  ['I said today. Someone else did not.', AUDIO_BASE + 'delivery-i.ogg'],
 ]);
 const waveHeights = [10, 18, 13, 25, 33, 21, 42, 30, 52, 37, 61, 45, 73, 53, 83, 65, 94, 73, 58, 82, 98, 75, 55, 67, 89, 64, 46, 72, 56, 39, 58, 45, 69, 86, 61, 43, 54, 72, 49, 35, 55, 39, 27, 43, 31, 21, 32, 18, 24, 13, 19, 9];
 
@@ -101,7 +103,7 @@ function App() {
   useEffect(() => { localStorage.setItem('onair-settings', JSON.stringify(settings)); }, [settings]);
   useEffect(() => { localStorage.setItem('onair-voice', JSON.stringify(voiceId)); }, [voiceId]);
   useEffect(() => {
-    fetch('/api/status', { headers: { 'x-openai-key': keys.openai, 'x-elevenlabs-key': keys.elevenlabs } }).then(r => r.json()).then(setCapabilities).catch(() => {});
+    fetch(API_BASE + '/api/status', { headers: { 'x-openai-key': keys.openai, 'x-elevenlabs-key': keys.elevenlabs } }).then(r => r.json()).then(setCapabilities).catch(() => {});
   }, [keys]);
   useEffect(() => {
     if (!recording) return;
@@ -140,7 +142,7 @@ function App() {
     if (!text) return;
     if (id === 'model' && capabilities.ai) {
       try {
-        const response = await fetch('/api/model/speak', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-openai-key': keys.openai }, body: JSON.stringify({ text, rate: settings.rate }) });
+        const response = await fetch(API_BASE + '/api/model/speak', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-openai-key': keys.openai }, body: JSON.stringify({ text, rate: settings.rate }) });
         if (response.ok) { const blob = await response.blob(); playBlob(blob, id); return; }
       } catch { /* Use device speech if optional cloud playback fails. */ }
     }
@@ -207,13 +209,13 @@ function App() {
       if (acoustic?.duration && !elapsed) setElapsed(Math.round(acoustic.duration));
       if (!text && audioBlob && capabilities.ai) {
         const form = new FormData(); form.append('audio', audioBlob, 'recording.webm');
-        const res = await fetch('/api/transcribe', { method: 'POST', headers: { 'x-openai-key': keys.openai }, body: form }); const data = await res.json();
+        const res = await fetch(API_BASE + '/api/transcribe', { method: 'POST', headers: { 'x-openai-key': keys.openai }, body: form }); const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Transcription failed.'); text = data.transcript; setTranscript(text);
       }
       const target = mode === 'free' ? '' : script.text;
       let result = localFeedback(text, target, elapsed, acoustic);
       if (capabilities.ai && text) {
-        const res = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-openai-key': keys.openai }, body: JSON.stringify({ transcript: text, script: target, duration: elapsed, acoustic }) });
+        const res = await fetch(API_BASE + '/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-openai-key': keys.openai }, body: JSON.stringify({ transcript: text, script: target, duration: elapsed, acoustic }) });
         const data = await res.json(); if (res.ok) result = { ...result, ...data }; else notify(data.error || 'AI feedback is unavailable; showing local feedback.', 'info');
       }
       setFeedback(result); notify(capabilities.ai ? 'Your AI coaching feedback is ready.' : 'Your local coaching feedback is ready.');
@@ -232,7 +234,7 @@ function App() {
     if (!capabilities.voiceCloning) { setModal('settings'); notify('Connect ElevenLabs to play your corrected script in your voice.', 'info'); return; }
     setBusy(true);
     try {
-      const response = await fetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-elevenlabs-key': keys.elevenlabs }, body: JSON.stringify({ voiceId, text: feedback?.corrected || (mode === 'free' ? transcript || freeText : script.text) }) });
+      const response = await fetch(API_BASE + '/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-elevenlabs-key': keys.elevenlabs }, body: JSON.stringify({ voiceId, text: feedback?.corrected || (mode === 'free' ? transcript || freeText : script.text) }) });
       if (!response.ok) { const data = await response.json(); throw new Error(data.error); } playBlob(await response.blob(), 'own');
     } catch (error) { notify(error.message || 'Could not play your voice.', 'error'); } finally { setBusy(false); }
   }
@@ -254,7 +256,7 @@ function App() {
     setVoiceBusy(true);
     try {
       const form = new FormData(); form.append('audio', sampleBlob, 'voice-sample.webm');
-      const res = await fetch('/api/voice/clone', { method: 'POST', headers: { 'x-elevenlabs-key': keys.elevenlabs }, body: form }); const data = await res.json();
+      const res = await fetch(API_BASE + '/api/voice/clone', { method: 'POST', headers: { 'x-elevenlabs-key': keys.elevenlabs }, body: form }); const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Voice creation failed.'); setVoiceId(data.voiceId); notify('Your voice profile is ready. Try “Hear it in my voice” in the studio.');
     } catch (error) { notify(error.message || 'Could not create your voice profile.', 'error'); } finally { setVoiceBusy(false); }
   }
